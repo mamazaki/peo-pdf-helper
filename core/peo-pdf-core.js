@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    const VERSION = '1.7.1';
+    const VERSION = '1.8.0';
     const _scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
         ? document.currentScript.src
         : '';
@@ -700,6 +700,236 @@
         return await finalPdf.save();
     }
 
+    let _crc32Table = null;
+    function getCrc32Table() {
+        if (_crc32Table) return _crc32Table;
+        const table = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) {
+                c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            }
+            table[i] = c >>> 0;
+        }
+        _crc32Table = table;
+        return table;
+    }
+
+    function crc32(bytes) {
+        const table = getCrc32Table();
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) {
+            crc = table[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function toDosDateTime(d = new Date()) {
+        const dt = d instanceof Date && !isNaN(d.getTime()) ? d : new Date();
+        const year = Math.max(1980, dt.getFullYear());
+        const dosTime = ((dt.getHours() & 0x1F) << 11) | ((dt.getMinutes() & 0x3F) << 5) | ((dt.getSeconds() >> 1) & 0x1F);
+        const dosDate = (((year - 1980) & 0x7F) << 9) | (((dt.getMonth() + 1) & 0x0F) << 5) | (dt.getDate() & 0x1F);
+        return { dosTime, dosDate };
+    }
+
+    function createZipBytes(entries = []) {
+        const encoder = new TextEncoder();
+        const records = [];
+        let localTotalSize = 0;
+        let centralTotalSize = 0;
+
+        for (const entry of entries) {
+            const nameBytes = encoder.encode(String(entry.name || 'file'));
+            const dataBytes = entry.data instanceof Uint8Array ? entry.data : new Uint8Array(entry.data || 0);
+            const crc = crc32(dataBytes);
+            const { dosTime, dosDate } = toDosDateTime(entry.date);
+
+            records.push({ nameBytes, dataBytes, crc, dosTime, dosDate, offset: localTotalSize });
+            localTotalSize += 30 + nameBytes.length + dataBytes.length;
+            centralTotalSize += 46 + nameBytes.length;
+        }
+
+        const totalSize = localTotalSize + centralTotalSize + 22;
+        const out = new Uint8Array(totalSize);
+        const view = new DataView(out.buffer);
+        let pos = 0;
+
+        // 1) Local File Headers + Data (PKZIP Store method=0, UTF-8 bit 11 set)
+        for (const rec of records) {
+            view.setUint32(pos, 0x04034B50, true); pos += 4;
+            view.setUint16(pos, 20, true); pos += 2;
+            view.setUint16(pos, 0x0800, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint16(pos, rec.dosTime, true); pos += 2;
+            view.setUint16(pos, rec.dosDate, true); pos += 2;
+            view.setUint32(pos, rec.crc, true); pos += 4;
+            view.setUint32(pos, rec.dataBytes.length, true); pos += 4;
+            view.setUint32(pos, rec.dataBytes.length, true); pos += 4;
+            view.setUint16(pos, rec.nameBytes.length, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            out.set(rec.nameBytes, pos); pos += rec.nameBytes.length;
+            out.set(rec.dataBytes, pos); pos += rec.dataBytes.length;
+        }
+
+        const cdStart = pos;
+
+        // 2) Central Directory Headers
+        for (const rec of records) {
+            view.setUint32(pos, 0x02014B50, true); pos += 4;
+            view.setUint16(pos, 20, true); pos += 2;
+            view.setUint16(pos, 20, true); pos += 2;
+            view.setUint16(pos, 0x0800, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint16(pos, rec.dosTime, true); pos += 2;
+            view.setUint16(pos, rec.dosDate, true); pos += 2;
+            view.setUint32(pos, rec.crc, true); pos += 4;
+            view.setUint32(pos, rec.dataBytes.length, true); pos += 4;
+            view.setUint32(pos, rec.dataBytes.length, true); pos += 4;
+            view.setUint16(pos, rec.nameBytes.length, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint16(pos, 0, true); pos += 2;
+            view.setUint32(pos, 0, true); pos += 4;
+            view.setUint32(pos, rec.offset, true); pos += 4;
+            out.set(rec.nameBytes, pos); pos += rec.nameBytes.length;
+        }
+
+        // 3) End of Central Directory
+        view.setUint32(pos, 0x06054B50, true); pos += 4;
+        view.setUint16(pos, 0, true); pos += 2;
+        view.setUint16(pos, 0, true); pos += 2;
+        view.setUint16(pos, records.length, true); pos += 2;
+        view.setUint16(pos, records.length, true); pos += 2;
+        view.setUint32(pos, centralTotalSize, true); pos += 4;
+        view.setUint32(pos, cdStart, true); pos += 4;
+        view.setUint16(pos, 0, true);
+
+        return out;
+    }
+
+    async function canvasToImageBytes(canvas, mimeType, quality) {
+        if (typeof canvas.toBlob === 'function') {
+            const blob = await new Promise((resolve, reject) => {
+                canvas.toBlob(
+                    b => b ? resolve(b) : reject(new Error('แปลงหน้าเอกสารเป็นไฟล์ภาพไม่สำเร็จ')),
+                    mimeType,
+                    mimeType === 'image/jpeg' ? quality : undefined
+                );
+            });
+            return new Uint8Array(await blob.arrayBuffer());
+        }
+        if (typeof canvas.toUint8Array === 'function') {
+            return canvas.toUint8Array(mimeType, quality);
+        }
+        throw new Error('Canvas ไม่รองรับการส่งออกไฟล์ภาพ');
+    }
+
+    async function pdfPagesToImages(options = {}) {
+        const pdfjs = options.pdfjsLib || global.pdfjsLib;
+        if (!pdfjs || typeof pdfjs.getDocument !== 'function') {
+            throw new Error('PeoPdfCore.pdfPagesToImages requires pdfjsLib to be loaded first.');
+        }
+
+        const pages = options.pages || [];
+        if (!pages.length) return [];
+
+        const rawIndices = Array.isArray(options.selectedIndices)
+            ? options.selectedIndices
+            : pages.map((_, idx) => idx);
+        const indices = rawIndices.filter(idx => Number.isInteger(idx) && idx >= 0 && idx < pages.length);
+        if (!indices.length) return [];
+
+        const mimeType = options.format === 'image/png' ? 'image/png' : 'image/jpeg';
+        const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+        const quality = Math.max(0.1, Math.min(1, Number(options.quality) || 0.92));
+        const baseScale = Math.max(0.5, Math.min(4, Number(options.scale) || 2));
+        const maxCanvasDim = Math.max(512, parseInt(options.maxCanvasDim, 10) || 4096);
+        const safePrefix = String(options.filenamePrefix || 'page')
+            .replace(/\.pdf$/i, '')
+            .replace(/[\\/:*?"<>|]/g, '_')
+            .trim() || 'page';
+        const padLen = Math.max(2, String(pages.length).length);
+        const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+        const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
+        const createCanvas = typeof options.createCanvas === 'function'
+            ? options.createCanvas
+            : () => document.createElement('canvas');
+
+        const pdfDocCache = new Map();
+        const results = [];
+
+        try {
+            for (let k = 0; k < indices.length; k++) {
+                if (isCancelled()) return null;
+
+                const idx = indices[k];
+                const item = pages[idx];
+                if (onProgress) {
+                    onProgress(
+                        Math.round(((k + 1) / indices.length) * 100),
+                        `กำลังแปลงหน้า ${idx + 1} เป็นรูปภาพ (${k + 1}/${indices.length})...`
+                    );
+                }
+
+                let pdfDoc = pdfDocCache.get(item.pdfBytes);
+                if (!pdfDoc) {
+                    const dataCopy = item.pdfBytes instanceof Uint8Array
+                        ? new Uint8Array(item.pdfBytes)
+                        : new Uint8Array(item.pdfBytes);
+                    pdfDoc = await pdfjs.getDocument({ data: dataCopy }).promise;
+                    pdfDocCache.set(item.pdfBytes, pdfDoc);
+                }
+
+                const page = await pdfDoc.getPage((item.originalIdx || 0) + 1);
+                const rot = (((page.rotate || 0) + (parseInt(item.rotation || 0, 10)) % 360) + 360) % 360;
+                let viewport = page.getViewport({ scale: baseScale, rotation: rot });
+                const maxSide = Math.max(viewport.width, viewport.height);
+                if (maxSide > maxCanvasDim) {
+                    const effScale = baseScale * (maxCanvasDim / maxSide);
+                    viewport = page.getViewport({ scale: effScale, rotation: rot });
+                }
+
+                const canvas = createCanvas();
+                canvas.width = Math.max(1, Math.round(viewport.width));
+                canvas.height = Math.max(1, Math.round(viewport.height));
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                await page.render({ canvasContext: ctx, viewport }).promise;
+                if (isCancelled()) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    return null;
+                }
+
+                const bytes = await canvasToImageBytes(canvas, mimeType, quality);
+                const outW = canvas.width;
+                const outH = canvas.height;
+                canvas.width = 0;
+                canvas.height = 0;
+
+                results.push({
+                    name: `${safePrefix}_page_${String(idx + 1).padStart(padLen, '0')}.${ext}`,
+                    mimeType,
+                    bytes,
+                    width: outW,
+                    height: outH,
+                    pageNumber: idx + 1
+                });
+            }
+            return results;
+        } finally {
+            for (const doc of pdfDocCache.values()) {
+                if (doc && typeof doc.destroy === 'function') {
+                    doc.destroy().catch(() => {});
+                }
+            }
+            pdfDocCache.clear();
+        }
+    }
+
     const PeoPdfCore = {
         VERSION,
         configure,
@@ -719,7 +949,9 @@
         imageFileToPdfBytes,
         createBlankPagePdfBytes,
         extractPagesPdfBytes,
-        buildPdf
+        buildPdf,
+        createZipBytes,
+        pdfPagesToImages
     };
 
     if (typeof module !== 'undefined' && module.exports) {

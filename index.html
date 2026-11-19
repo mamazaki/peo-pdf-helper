@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.7.1"></script>
+    <script src="core/peo-pdf-core.js?v=1.8.0"></script>
 
     <style>
         :root { 
@@ -173,7 +173,7 @@
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.7.1 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.0 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -456,6 +456,40 @@
                     <div id="section-rules-list"></div>
                     <button type="button" class="btn btn-secondary" style="height:26px; font-size:11.5px; margin-top:4px;" onclick="addSectionRule(); onSectionRuleChange();">➕ เพิ่มช่วงเลขหน้า</button>
                 </div>
+
+                <!-- แปลง PDF เป็นรูปภาพ (PDF to Image) -->
+                <div class="doc-tools-card">
+                    <div class="doc-tools-card-title">
+                        <span>📸 แปลง PDF เป็นรูปภาพ (PDF to Image)</span>
+                    </div>
+                    <div class="form-row">
+                        <label>รูปแบบ:</label>
+                        <select id="pdf2img-format" style="height:28px;" onchange="saveSettings()">
+                            <option value="image/jpeg">JPG (ไฟล์เล็ก เหมาะส่งไลน์/เว็บ)</option>
+                            <option value="image/png">PNG (คมชัดสูงสุด)</option>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <label>ความคมชัด:</label>
+                        <select id="pdf2img-scale" style="height:28px;" onchange="saveSettings()">
+                            <option value="1.5">มาตรฐาน (108 DPI)</option>
+                            <option value="2" selected>คมชัด (144 DPI - แนะนำ)</option>
+                            <option value="3">สูงมาก (216 DPI)</option>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <label>ช่วงหน้า:</label>
+                        <input type="text" id="pdf2img-range" placeholder="เว้นว่าง = ทุกหน้า (เช่น 1-3, 5)" style="height:28px;">
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+                        <input type="checkbox" id="pdf2img-include-overlays" checked onchange="saveSettings()">
+                        <label for="pdf2img-include-overlays" style="margin:0; font-size:11.5px; cursor:pointer;">รวมเลขหน้า / ตราประทับ / ลายน้ำที่ตั้งค่าไว้</label>
+                    </div>
+                    <div class="form-row" style="margin-bottom:4px;">
+                        <button type="button" class="btn btn-info" style="height:30px; font-size:12px;" onclick="exportPdfToImages()">📸 แปลงเป็นรูปภาพ</button>
+                    </div>
+                    <div style="font-size:10.5px; color:#666;">* 1 หน้าดาวน์โหลดเป็นไฟล์รูปตรงๆ · หลายหน้ารวมเป็นไฟล์ .zip ให้อัตโนมัติ</div>
+                </div>
             </div>
         </div>
     </div>
@@ -471,6 +505,7 @@
             <button type="button" class="btn btn-primary batch-action-btn" style="height:28px; font-size:12px;" onclick="batchRotate(90)" disabled>🔄 หมุนที่เลือก</button>
             <button type="button" class="btn btn-info batch-action-btn" style="height:28px; font-size:12px;" onclick="batchSetPrint(true)" disabled>🖨️ พิมพ์เลขที่เลือก</button>
             <button type="button" class="btn btn-warning batch-action-btn" style="height:28px; font-size:12px;" onclick="batchSetPrint(false)" disabled>🚫 ซ่อนเลขที่เลือก</button>
+            <button type="button" class="btn btn-success batch-action-btn" style="height:28px; font-size:12px;" onclick="batchExportImages()" disabled>📸 แปลงที่เลือกเป็นรูป</button>
             <button type="button" class="btn btn-danger batch-action-btn" style="height:28px; font-size:12px;" onclick="batchDelete()" disabled>🗑️ ลบที่เลือก</button>
         </div>
     </div>
@@ -616,8 +651,14 @@
                 </ul>
 
                 <p><b>🔢 5.6 การข้ามหน้าซ่อนเลข ไม่ให้นับสะสม</b></p>
-                <ul style="margin:0 0 6px 20px; padding:0;">
+                <ul style="margin:0 0 10px 20px; padding:0;">
                     <li>ติ๊กที่ช่อง <code>หน้าที่ "ซ่อนเลข" ไม่ให้นับสะสม</code> เพื่อให้หน้าถัดจากหน้าปกเริ่มนับเป็น <b>หน้า 1</b> ทันที</li>
+                </ul>
+
+                <p><b>📸 5.7 การแปลง PDF เป็นรูปภาพ (PDF to Image)</b></p>
+                <ul style="margin:0 0 6px 20px; padding:0;">
+                    <li>เลือกรูปแบบ <b>JPG</b> หรือ <b>PNG</b> และระดับความคมชัด (DPI) รวมถึงระบุช่วงหน้าหรือติ๊กหลายหน้าเพื่อแปลงเฉพาะหน้าได้</li>
+                    <li>หากแปลง 1 หน้า ระบบจะดาวน์โหลดเป็นไฟล์รูปทันที และหากแปลงหลายหน้าจะรวมเป็นไฟล์ <code>.zip</code> ให้อัตโนมัติ</li>
                 </ul>
             </div>
 
@@ -1175,6 +1216,9 @@
                 cleanMetadata: document.getElementById('clean-metadata').checked,
                 blankPageSize: document.getElementById('blank-page-size').value,
                 blankPageColor: document.getElementById('blank-page-color').value,
+                pdf2imgFormat: document.getElementById('pdf2img-format').value,
+                pdf2imgScale: document.getElementById('pdf2img-scale').value,
+                pdf2imgIncludeOverlays: document.getElementById('pdf2img-include-overlays').checked,
                 sectionNumEnable: document.getElementById('section-num-enable').checked,
                 sectionRules: getSectionRulesFromUI()
             };
@@ -1235,6 +1279,9 @@
             if (s.cleanMetadata !== undefined) document.getElementById('clean-metadata').checked = s.cleanMetadata;
             if (s.blankPageSize) document.getElementById('blank-page-size').value = s.blankPageSize;
             if (s.blankPageColor) document.getElementById('blank-page-color').value = s.blankPageColor;
+            if (s.pdf2imgFormat) document.getElementById('pdf2img-format').value = s.pdf2imgFormat;
+            if (s.pdf2imgScale) document.getElementById('pdf2img-scale').value = s.pdf2imgScale;
+            if (s.pdf2imgIncludeOverlays !== undefined) document.getElementById('pdf2img-include-overlays').checked = s.pdf2imgIncludeOverlays;
             if (s.sectionNumEnable !== undefined) document.getElementById('section-num-enable').checked = s.sectionNumEnable;
             if (Array.isArray(s.sectionRules) && s.sectionRules.length) {
                 document.getElementById('section-rules-list').innerHTML = '';
@@ -2097,6 +2144,57 @@
     // -------------------------------------------------------------
     // Export Final PDF with Numbering + Stamp + Watermark
     // -------------------------------------------------------------
+    function collectBuildOptionsFromUI() {
+        const startNum = Math.max(1, parseInt(document.getElementById('start-num').value) || 1);
+        const startSheet = Math.max(1, parseInt(document.getElementById('start-sheet').value) || 1);
+        const { perPage } = calculatePageNumbers(startNum);
+
+        const cards = Array.from(container.children);
+        const pages = cards.map(card => ({
+            pdfBytes: card._pdfBytes,
+            originalIdx: card._originalIdx,
+            rotation: parseInt(card.dataset.rotation || 0, 10),
+            shouldPrint: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked)
+        }));
+
+        return {
+            pages,
+            numbering: {
+                enabled: document.getElementById('master-num-toggle').checked,
+                pos: document.getElementById('num-pos').value,
+                fontStyleFile: document.getElementById('font-style').value,
+                fontSize: parseInt(document.getElementById('font-size').value) || 16,
+                startNum,
+                startSheet,
+                offsetX: parseInt(document.getElementById('offset-x').value) || 0,
+                offsetY: parseInt(document.getElementById('offset-y').value) || 0,
+                skipUnprinted: document.getElementById('skip-unprinted-count').checked,
+                useSections: document.getElementById('section-num-enable').checked,
+                globalType: document.getElementById('num-type').value,
+                globalFormat: document.getElementById('num-format').value || '{n}',
+                perPage
+            },
+            stamp: {
+                enabled: document.getElementById('stamp-enable').checked,
+                useThai: !!(document.getElementById('stamp-thai-num') && document.getElementById('stamp-thai-num').checked),
+                dept: getStampDeptValue(),
+                no: document.getElementById('stamp-no').value || '',
+                date: document.getElementById('stamp-date').value || '',
+                time: document.getElementById('stamp-time').value || '',
+                page: document.getElementById('stamp-page').value,
+                pos: document.getElementById('stamp-pos').value
+            },
+            watermark: {
+                enabled: document.getElementById('wm-enable').checked,
+                text: document.getElementById('wm-text').value.trim(),
+                size: parseInt(document.getElementById('wm-size').value) || 50,
+                angle: parseInt(document.getElementById('wm-angle').value) || 45,
+                color: document.getElementById('wm-color').value
+            },
+            cleanMetadata: document.getElementById('clean-metadata').checked
+        };
+    }
+
     async function generateFinalPdfBytes() {
         if (!container.children.length) {
             showAlert('กรุณาเลือกไฟล์ PDF หรือรูปภาพก่อนค่ะ!');
@@ -2105,53 +2203,9 @@
         showLoading('กำลังจัดเตรียมไฟล์ PDF...', 5, true);
 
         try {
-            const startNum = Math.max(1, parseInt(document.getElementById('start-num').value) || 1);
-            const startSheet = Math.max(1, parseInt(document.getElementById('start-sheet').value) || 1);
-            const { perPage } = calculatePageNumbers(startNum);
-
-            const cards = Array.from(container.children);
-            const pages = cards.map(card => ({
-                pdfBytes: card._pdfBytes,
-                originalIdx: card._originalIdx,
-                rotation: parseInt(card.dataset.rotation || 0, 10),
-                shouldPrint: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked)
-            }));
-
+            const buildOpts = collectBuildOptionsFromUI();
             const pdfBytesOut = await PeoPdfCore.buildPdf({
-                pages,
-                numbering: {
-                    enabled: document.getElementById('master-num-toggle').checked,
-                    pos: document.getElementById('num-pos').value,
-                    fontStyleFile: document.getElementById('font-style').value,
-                    fontSize: parseInt(document.getElementById('font-size').value) || 16,
-                    startNum,
-                    startSheet,
-                    offsetX: parseInt(document.getElementById('offset-x').value) || 0,
-                    offsetY: parseInt(document.getElementById('offset-y').value) || 0,
-                    skipUnprinted: document.getElementById('skip-unprinted-count').checked,
-                    useSections: document.getElementById('section-num-enable').checked,
-                    globalType: document.getElementById('num-type').value,
-                    globalFormat: document.getElementById('num-format').value || '{n}',
-                    perPage
-                },
-                stamp: {
-                    enabled: document.getElementById('stamp-enable').checked,
-                    useThai: !!(document.getElementById('stamp-thai-num') && document.getElementById('stamp-thai-num').checked),
-                    dept: getStampDeptValue(),
-                    no: document.getElementById('stamp-no').value || '',
-                    date: document.getElementById('stamp-date').value || '',
-                    time: document.getElementById('stamp-time').value || '',
-                    page: document.getElementById('stamp-page').value,
-                    pos: document.getElementById('stamp-pos').value
-                },
-                watermark: {
-                    enabled: document.getElementById('wm-enable').checked,
-                    text: document.getElementById('wm-text').value.trim(),
-                    size: parseInt(document.getElementById('wm-size').value) || 50,
-                    angle: parseInt(document.getElementById('wm-angle').value) || 45,
-                    color: document.getElementById('wm-color').value
-                },
-                cleanMetadata: document.getElementById('clean-metadata').checked,
+                ...buildOpts,
                 onProgress: (pct, msg) => setLoadingProgress(pct, msg, true),
                 isCancelled: () => isTaskCancelled
             });
@@ -2168,6 +2222,117 @@
         } finally {
             hideLoading();
         }
+    }
+
+    async function exportPdfToImages(explicitIndices = null) {
+        if (!container.children.length) {
+            return showAlert('ยังไม่มีหน้าเอกสารในระบบค่ะ');
+        }
+
+        const cards = Array.from(container.children);
+        let targetIndices;
+        if (Array.isArray(explicitIndices) && explicitIndices.length) {
+            targetIndices = explicitIndices;
+        } else {
+            const rangeStr = (document.getElementById('pdf2img-range').value || '').trim();
+            if (rangeStr) {
+                targetIndices = parsePageRange(rangeStr, cards.length);
+                if (!targetIndices.length) {
+                    return showAlert('ไม่พบหน้าที่ระบุตามช่วงที่กรอกค่ะ (มีทั้งหมด ' + cards.length + ' หน้า)');
+                }
+            } else {
+                targetIndices = cards.map((_, idx) => idx);
+            }
+        }
+
+        const format = document.getElementById('pdf2img-format').value || 'image/jpeg';
+        const scale = parseFloat(document.getElementById('pdf2img-scale').value) || 2;
+        const includeOverlays = document.getElementById('pdf2img-include-overlays').checked;
+        const buildOpts = collectBuildOptionsFromUI();
+        const hasAnyOverlay = !!(
+            buildOpts.numbering.enabled ||
+            buildOpts.stamp.enabled ||
+            (buildOpts.watermark.enabled && buildOpts.watermark.text)
+        );
+
+        const baseFilename = buildOutputFilename().replace(/\.pdf$/i, '');
+        showLoading(`กำลังเตรียมแปลงเป็นรูปภาพ (${targetIndices.length} หน้า)...`, 5, true);
+
+        try {
+            let sourcePages;
+            const useOverlaidPdf = includeOverlays && hasAnyOverlay;
+            if (useOverlaidPdf) {
+                const builtBytes = await PeoPdfCore.buildPdf({
+                    ...buildOpts,
+                    onProgress: (pct, msg) => setLoadingProgress(Math.round(pct * 0.45), msg, true),
+                    isCancelled: () => isTaskCancelled
+                });
+                if (!builtBytes || isTaskCancelled) {
+                    showAlert('ยกเลิกการแปลงไฟล์เป็นรูปภาพเรียบร้อยแล้วค่ะ');
+                    return;
+                }
+                sourcePages = cards.map((_, idx) => ({
+                    pdfBytes: builtBytes,
+                    originalIdx: idx,
+                    rotation: 0
+                }));
+            } else {
+                sourcePages = buildOpts.pages;
+            }
+
+            const progressOffset = useOverlaidPdf ? 45 : 5;
+            const progressSpan = 100 - progressOffset;
+            const images = await PeoPdfCore.pdfPagesToImages({
+                pages: sourcePages,
+                selectedIndices: targetIndices,
+                format,
+                scale,
+                quality: 0.92,
+                filenamePrefix: baseFilename,
+                onProgress: (pct, msg) => setLoadingProgress(progressOffset + Math.round((pct / 100) * progressSpan), msg, true),
+                isCancelled: () => isTaskCancelled
+            });
+
+            if (!images || isTaskCancelled) {
+                showAlert('ยกเลิกการแปลงไฟล์เป็นรูปภาพเรียบร้อยแล้วค่ะ');
+                return;
+            }
+            if (!images.length) {
+                showAlert('ไม่พบหน้าที่สามารถแปลงเป็นรูปภาพได้ค่ะ');
+                return;
+            }
+
+            const a = document.createElement('a');
+            if (images.length === 1) {
+                const blob = new Blob([images[0].bytes], { type: images[0].mimeType });
+                a.href = URL.createObjectURL(blob);
+                a.download = images[0].name;
+            } else {
+                setLoadingProgress(98, `กำลังรวมไฟล์รูปภาพ ${images.length} หน้าเป็นไฟล์ ZIP...`, false);
+                const zipBytes = PeoPdfCore.createZipBytes(images.map(img => ({ name: img.name, data: img.bytes })));
+                const blob = new Blob([zipBytes], { type: 'application/zip' });
+                a.href = URL.createObjectURL(blob);
+                a.download = `${baseFilename}_images.zip`;
+            }
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+        } catch (e) {
+            console.error(e);
+            showAlert('ไม่สามารถแปลง PDF เป็นรูปภาพได้: ' + e.message);
+        } finally {
+            hideLoading();
+        }
+    }
+
+    function batchExportImages() {
+        const cards = Array.from(container.children);
+        const selectedSet = new Set(getSelectedCards());
+        const indices = [];
+        cards.forEach((c, idx) => {
+            if (selectedSet.has(c)) indices.push(idx);
+        });
+        if (!indices.length) return;
+        exportPdfToImages(indices);
     }
 
     document.getElementById('btn-export').onclick = async () => {
