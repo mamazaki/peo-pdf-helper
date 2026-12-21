@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peo-pdf-helper-v1.8.0';
+const CACHE_NAME = 'peo-pdf-helper-v1.8.1';
 const CORE_ASSETS = [
     './',
     './index.html',

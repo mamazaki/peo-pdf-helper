@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    const VERSION = '1.8.0';
+    const VERSION = '1.8.1';
     const _scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
         ? document.currentScript.src
         : '';
@@ -493,6 +493,74 @@
         return await finalPdf.save();
     }
 
+    async function splitPdfEveryNPages(options = {}) {
+        const { PDFLib } = getDeps(options);
+        const { PDFDocument, degrees } = PDFLib;
+        const pages = options.pages || [];
+        if (!pages.length) return [];
+
+        const pagesPerFile = Math.max(1, parseInt(options.pagesPerFile, 10) || 1);
+        const safePrefix = String(options.filenamePrefix || 'PEO_SPLIT')
+            .replace(/\.pdf$/i, '')
+            .replace(/[\\/:*?"<>|]/g, '_')
+            .trim() || 'PEO_SPLIT';
+        const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+        const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
+
+        const totalChunks = Math.ceil(pages.length / pagesPerFile);
+        const padLen = Math.max(2, String(totalChunks).length);
+        const docCache = new Map();
+        const results = [];
+
+        for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+            if (isCancelled()) return null;
+            const start = chunkIdx * pagesPerFile;
+            const end = Math.min(start + pagesPerFile, pages.length);
+            if (onProgress) {
+                onProgress(
+                    Math.round(((chunkIdx + 1) / totalChunks) * 100),
+                    `กำลังแบ่งไฟล์ชุดที่ ${chunkIdx + 1}/${totalChunks} (หน้า ${start + 1}-${end})...`
+                );
+            }
+
+            const outPdf = await PDFDocument.create();
+            for (let i = start; i < end; i++) {
+                if (isCancelled()) return null;
+                const item = pages[i];
+                if (!item) continue;
+
+                let src = docCache.get(item.pdfBytes);
+                if (!src) {
+                    src = await PDFDocument.load(item.pdfBytes, { ignoreEncryption: true });
+                    docCache.set(item.pdfBytes, src);
+                }
+                const [page] = await outPdf.copyPages(src, [item.originalIdx]);
+                const rot = parseInt(item.rotation || 0, 10);
+                const totalRot = (((page.getRotation().angle + rot) % 360) + 360) % 360;
+                page.setRotation(degrees(totalRot));
+                outPdf.addPage(page);
+            }
+
+            if (isCancelled()) return null;
+            if (options.cleanMetadata) {
+                clearPdfMetadata(outPdf);
+            }
+
+            const bytes = await outPdf.save();
+            const partNo = String(chunkIdx + 1).padStart(padLen, '0');
+            const rangeLabel = (start + 1 === end) ? `p${end}` : `p${start + 1}-${end}`;
+            results.push({
+                name: `${safePrefix}_part_${partNo}_${rangeLabel}.pdf`,
+                bytes,
+                startPage: start + 1,
+                endPage: end,
+                pageCount: end - start
+            });
+        }
+
+        return results;
+    }
+
     async function buildPdf(options = {}) {
         const { PDFLib, fontkit } = getDeps(options);
         const { PDFDocument, degrees, rgb, pushGraphicsState, popGraphicsState } = PDFLib;
@@ -949,6 +1017,7 @@
         imageFileToPdfBytes,
         createBlankPagePdfBytes,
         extractPagesPdfBytes,
+        splitPdfEveryNPages,
         buildPdf,
         createZipBytes,
         pdfPagesToImages

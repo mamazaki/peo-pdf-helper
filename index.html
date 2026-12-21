@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.8.0"></script>
+    <script src="core/peo-pdf-core.js?v=1.8.1"></script>
 
     <style>
         :root { 
@@ -173,7 +173,7 @@
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.0 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.1 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -428,7 +428,13 @@
                     <div class="form-row">
                         <button type="button" class="btn btn-secondary" style="height:28px; font-size:11.5px;" onclick="extractPages()">💾 ดาวน์โหลดเฉพาะช่วงนี้</button>
                     </div>
-                    <div style="font-size:10.5px; color:#666; margin-top:4px;">* แยกเฉพาะหน้าต้นฉบับและมุมหมุน (ไม่รวมเลขหน้า/ตราประทับ)</div>
+                    <div class="form-row" style="margin-top:6px; gap:6px; flex-wrap:wrap;">
+                        <label style="min-width:auto;">แบ่งทีละ:</label>
+                        <input type="number" id="split-every" value="2" min="1" style="width:58px; height:28px;" onchange="saveSettings()">
+                        <span style="font-size:11.5px;">หน้า</span>
+                        <button type="button" class="btn btn-secondary" style="height:28px; font-size:11.5px; margin-left:auto; white-space:nowrap;" onclick="splitEveryNPages()">📦 แบ่งเป็นชุด (.zip)</button>
+                    </div>
+                    <div style="font-size:10.5px; color:#666; margin-top:4px;">* แยกเฉพาะหน้าต้นฉบับและมุมหมุน (ไม่รวมเลขหน้า/ตราประทับ) · ถ้าแบ่งได้ 1 ไฟล์จะดาวน์โหลดเป็น .pdf ตรงๆ</div>
                     <hr style="border:0; border-top:1px dashed var(--border); margin:10px 0;">
                     <div class="doc-tools-card-title">
                         <span>🔢 ตั้งค่าเลขหน้าและความปลอดภัย</span>
@@ -648,6 +654,7 @@
                 <p><b>✂️ 5.5 การตัดแบ่ง / แยกช่วงหน้า (Split)</b></p>
                 <ul style="margin:0 0 10px 20px; padding:0;">
                     <li>ในช่อง <code>ช่วงหน้า:</code> พิมพ์หน้าที่ต้องการ เช่น <code>1-5, 8, 10-12</code> แล้วกด <code>💾 ดาวน์โหลดเฉพาะช่วงนี้</code></li>
+                    <li>หรือกำหนด <code>แบ่งทีละ: x หน้า</code> (เช่น <code>2</code> หน้า) แล้วกด <code>📦 แบ่งเป็นชุด (.zip)</code> เพื่อแยกเอกสารออกเป็นไฟล์ย่อยชุดละเท่าๆ กันอัตโนมัติ</li>
                 </ul>
 
                 <p><b>🔢 5.6 การข้ามหน้าซ่อนเลข ไม่ให้นับสะสม</b></p>
@@ -1216,6 +1223,7 @@
                 cleanMetadata: document.getElementById('clean-metadata').checked,
                 blankPageSize: document.getElementById('blank-page-size').value,
                 blankPageColor: document.getElementById('blank-page-color').value,
+                splitEvery: document.getElementById('split-every').value,
                 pdf2imgFormat: document.getElementById('pdf2img-format').value,
                 pdf2imgScale: document.getElementById('pdf2img-scale').value,
                 pdf2imgIncludeOverlays: document.getElementById('pdf2img-include-overlays').checked,
@@ -1279,6 +1287,7 @@
             if (s.cleanMetadata !== undefined) document.getElementById('clean-metadata').checked = s.cleanMetadata;
             if (s.blankPageSize) document.getElementById('blank-page-size').value = s.blankPageSize;
             if (s.blankPageColor) document.getElementById('blank-page-color').value = s.blankPageColor;
+            if (s.splitEvery) document.getElementById('split-every').value = s.splitEvery;
             if (s.pdf2imgFormat) document.getElementById('pdf2img-format').value = s.pdf2imgFormat;
             if (s.pdf2imgScale) document.getElementById('pdf2img-scale').value = s.pdf2imgScale;
             if (s.pdf2imgIncludeOverlays !== undefined) document.getElementById('pdf2img-include-overlays').checked = s.pdf2imgIncludeOverlays;
@@ -1873,6 +1882,65 @@
         } catch (e) {
             console.error(e);
             showAlert('ไม่สามารถแยกไฟล์ได้: ' + e.message);
+        } finally {
+            hideLoading();
+        }
+    }
+
+    async function splitEveryNPages() {
+        if (!container.children.length) return showAlert('ยังไม่มีหน้าเอกสารในระบบค่ะ');
+        const everyEl = document.getElementById('split-every');
+        const pagesPerFile = parseInt(everyEl ? everyEl.value : 0, 10);
+        if (!pagesPerFile || pagesPerFile < 1) {
+            return showAlert('กรุณากรอกจำนวนหน้าต่อไฟล์ให้ถูกต้อง (อย่างน้อย 1 หน้า) ค่ะ');
+        }
+
+        const totalPages = container.children.length;
+        const totalChunks = Math.ceil(totalPages / pagesPerFile);
+        const baseFilename = buildOutputFilename().replace(/\.pdf$/i, '');
+        showLoading(`กำลังแบ่งไฟล์ทีละ ${pagesPerFile} หน้า (ทั้งหมด ${totalChunks} ไฟล์)...`, 5, true);
+
+        try {
+            const pages = Array.from(container.children).map(c => ({
+                pdfBytes: c._pdfBytes,
+                originalIdx: c._originalIdx,
+                rotation: parseInt(c.dataset.rotation || 0, 10)
+            }));
+            const chunks = await PeoPdfCore.splitPdfEveryNPages({
+                pages,
+                pagesPerFile,
+                cleanMetadata: document.getElementById('clean-metadata').checked,
+                filenamePrefix: baseFilename,
+                onProgress: (pct, msg) => setLoadingProgress(pct, msg, true),
+                isCancelled: () => isTaskCancelled
+            });
+
+            if (!chunks || isTaskCancelled) {
+                showAlert('ยกเลิกการแบ่งไฟล์เรียบร้อยแล้วค่ะ');
+                return;
+            }
+            if (!chunks.length) {
+                showAlert('ไม่พบหน้าที่สามารถแบ่งไฟล์ได้ค่ะ');
+                return;
+            }
+
+            const a = document.createElement('a');
+            if (chunks.length === 1) {
+                const blob = new Blob([chunks[0].bytes], { type: 'application/pdf' });
+                a.href = URL.createObjectURL(blob);
+                a.download = chunks[0].name;
+            } else {
+                setLoadingProgress(98, `กำลังรวมไฟล์ PDF ${chunks.length} ไฟล์เป็นไฟล์ ZIP...`, false);
+                const zipBytes = PeoPdfCore.createZipBytes(chunks.map(ch => ({ name: ch.name, data: ch.bytes })));
+                const blob = new Blob([zipBytes], { type: 'application/zip' });
+                a.href = URL.createObjectURL(blob);
+                a.download = `${baseFilename}_split_${pagesPerFile}pages.zip`;
+            }
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+        } catch (e) {
+            console.error(e);
+            showAlert('ไม่สามารถแบ่งไฟล์ได้: ' + e.message);
         } finally {
             hideLoading();
         }
@@ -2678,5 +2746,6 @@
         }
     };
 </script>
+<script src="https://analytics.udonpeo.go.th/assets/js/udonpeo-telemetry.js" data-banner="false" defer></script>
 </body>
 </html>
