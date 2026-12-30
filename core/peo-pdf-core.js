@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    const VERSION = '1.8.3';
+    const VERSION = '1.9.0';
     const _scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
         ? document.currentScript.src
         : '';
@@ -787,11 +787,66 @@
             clearPdfMetadata(finalPdf);
         }
 
+        const collectedBookmarks = Array.isArray(options.bookmarks) && options.bookmarks.length
+            ? options.bookmarks
+            : pages.reduce((acc, p, idx) => {
+                const title = (p && typeof p.bookmark === 'string') ? p.bookmark.trim() : '';
+                if (title) acc.push({ title, pageIndex: idx });
+                return acc;
+            }, []);
+
+        if (collectedBookmarks.length) {
+            addBookmarksToPdf(finalPdf, collectedBookmarks, PDFLib);
+        }
+
         if (onProgress) {
             onProgress(95, 'กำลังบีบอัดและสร้างไฟล์ PDF ขั้นสุดท้าย (ไฟล์ใหญ่อาจใช้เวลาสักครู่ กรุณาอย่าปิดหน้าต่าง)...');
         }
         await yieldToUi();
         return await finalPdf.save();
+    }
+
+    function addBookmarksToPdf(pdfDoc, bookmarks = [], customPDFLib = null) {
+        const PDFLib = customPDFLib || global.PDFLib;
+        if (!PDFLib || !Array.isArray(bookmarks) || !bookmarks.length) return;
+        const { PDFName, PDFDict, PDFArray, PDFNumber, PDFHexString } = PDFLib;
+        const totalPages = pdfDoc.getPageCount();
+        const valid = bookmarks
+            .filter(bm => bm && typeof bm.title === 'string' && bm.title.trim())
+            .map(bm => ({
+                title: bm.title.trim(),
+                pageIndex: Math.max(0, Math.min(totalPages - 1, parseInt(bm.pageIndex, 10) || 0))
+            }));
+        if (!valid.length) return;
+
+        const context = pdfDoc.context;
+        const outlinesDict = PDFDict.withContext(context);
+        const outlinesRef = context.register(outlinesDict);
+        const pageRefs = pdfDoc.getPages().map(p => p.ref);
+
+        const itemRefs = valid.map(bm => {
+            const itemDict = PDFDict.withContext(context);
+            itemDict.set(PDFName.of('Title'), PDFHexString.fromText(bm.title));
+            itemDict.set(PDFName.of('Parent'), outlinesRef);
+            const destArr = PDFArray.withContext(context);
+            destArr.push(pageRefs[bm.pageIndex]);
+            destArr.push(PDFName.of('Fit'));
+            itemDict.set(PDFName.of('Dest'), destArr);
+            return { dict: itemDict, ref: context.register(itemDict) };
+        });
+
+        for (let i = 0; i < itemRefs.length; i++) {
+            if (i > 0) itemRefs[i].dict.set(PDFName.of('Prev'), itemRefs[i - 1].ref);
+            if (i < itemRefs.length - 1) itemRefs[i].dict.set(PDFName.of('Next'), itemRefs[i + 1].ref);
+        }
+
+        outlinesDict.set(PDFName.of('Type'), PDFName.of('Outlines'));
+        outlinesDict.set(PDFName.of('First'), itemRefs[0].ref);
+        outlinesDict.set(PDFName.of('Last'), itemRefs[itemRefs.length - 1].ref);
+        outlinesDict.set(PDFName.of('Count'), PDFNumber.of(itemRefs.length));
+
+        pdfDoc.catalog.set(PDFName.of('Outlines'), outlinesRef);
+        pdfDoc.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
     }
 
     let _crc32Table = null;
@@ -1045,6 +1100,7 @@
         extractPagesPdfBytes,
         splitPdfEveryNPages,
         buildPdf,
+        addBookmarksToPdf,
         createZipBytes,
         pdfPagesToImages
     };

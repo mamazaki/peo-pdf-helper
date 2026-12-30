@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.8.3"></script>
+    <script src="core/peo-pdf-core.js?v=1.9.0"></script>
 
     <style>
         :root { 
@@ -95,6 +95,9 @@
         .controls button { padding: 4px; font-size: 11px; cursor: pointer; border: 1px solid var(--border); background: var(--card-bg); color: var(--text); border-radius: 4px; }
         .toggle-print-label { grid-column: span 2; font-size: 10px; display: flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; padding: 4px; border-radius: 4px; font-weight: bold; background: #e3f2fd; color: #0056b3; border: 1px solid #b6d4fe; }
         .toggle-print-label.disabled { background: #f8d7da; color: #842029; border: 1px solid #f5c2c7; }
+        .btn-bookmark { grid-column: span 2; background: #fff8e1 !important; color: #8a6d00 !important; border: 1px solid #ffe082 !important; font-weight: 600; }
+        .btn-bookmark.has-bookmark { background: #fdecea !important; color: #b71c1c !important; border-color: #f5c2c7 !important; }
+        .bookmark-badge { position: absolute; bottom: 4px; left: 4px; right: 4px; background: rgba(255, 193, 7, 0.94); color: #212529; font-size: 9.5px; font-weight: bold; padding: 2px 5px; border-radius: 3px; z-index: 22; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
         
         /* Batch Action Bar */
         .batch-bar { background: var(--card-bg); border: 1px solid var(--primary); border-radius: 8px; padding: 8px 14px; margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; box-shadow: 0 2px 6px rgba(0,86,179,0.08); }
@@ -182,11 +185,26 @@
     </div>
 </div>
 
+<div id="bookmark-modal" class="modal-overlay" onclick="if(event.target === this) closeBookmarkModal()">
+    <div class="modal-box" style="max-width: 440px;">
+        <div class="modal-title">🔖 สร้าง Bookmark (สารบัญหน้า)</div>
+        <div class="modal-body">
+            <div id="bookmark-modal-page-label" style="font-size:12.5px; color:#666; margin-bottom:8px;">สำหรับหน้าที่ -</div>
+            <label for="bookmark-title-input" style="font-size:12px; text-transform:none; margin-bottom:6px;">ชื่อ Bookmark:</label>
+            <input type="text" id="bookmark-title-input" placeholder="เช่น บทที่ 1 บทนำ หรือ เอกสารแนบ 1" onkeydown="if(event.key==='Enter'){ event.preventDefault(); confirmSaveBookmark(); }">
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeBookmarkModal()">ยกเลิก</button>
+            <button type="button" class="btn btn-primary" onclick="confirmSaveBookmark()">💾 บันทึก Bookmark</button>
+        </div>
+    </div>
+</div>
+
 <header class="system-header">
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.3 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.9.0 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -1505,7 +1523,8 @@
         return Array.from(container.children).map(card => ({
             card: card,
             rotation: parseInt(card.dataset.rotation) || 0,
-            print: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked)
+            print: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked),
+            bookmark: card.dataset.bookmark || ''
         }));
     }
 
@@ -1543,7 +1562,9 @@
             const card = item.card;
             setCardSelected(card, false);
             card.dataset.rotation = item.rotation;
+            card.dataset.bookmark = item.bookmark || '';
             syncCardStage(card);
+            syncCardBookmarkUI(card);
             
             const togglePrint = card.querySelector('.toggle-print');
             const lbl = card.querySelector('.toggle-print-label');
@@ -1893,6 +1914,7 @@
         const card = document.createElement('div');
         card.className = 'page-card';
         card.dataset.rotation = 0;
+        card.dataset.bookmark = '';
         card._pdfBytes = pdfBytes; 
         card._originalIdx = pageNum - 1;
         card._baseW = baseW;
@@ -1920,6 +1942,7 @@
                     <div class="watermark-preview"></div>
                     <div class="stamp-preview"></div>
                     <div class="number-preview"></div>
+                    <div class="bookmark-badge" style="display:none;"></div>
                 </div>
             </div>
             <div class="file-source-tag" style="border-left-color: ${card._sourceColor};" title="${escapeHtml(tagLabel)}">${escapeHtml(tagLabel)}</div>
@@ -1930,6 +1953,7 @@
                 </label>
                 <button type="button" onclick="rotateCard(this.closest('.page-card'))">🔄 หมุน</button>
                 <button type="button" onclick="zoomCard(this.closest('.page-card'))">🔍 ขยาย</button>
+                <button type="button" class="btn-bookmark" onclick="onBookmarkBtnClick(this.closest('.page-card'))">🔖 สร้าง Bookmark</button>
                 <button type="button" class="btn-critical" onclick="deleteCard(this.closest('.page-card'))">🗑️ ลบ</button>
             </div>
         `;
@@ -2183,6 +2207,82 @@
 
     function clearPdfMetadata(pdfDoc) {
         return PeoPdfCore.clearPdfMetadata(pdfDoc);
+    }
+
+    let activeBookmarkCard = null;
+
+    function syncCardBookmarkUI(card) {
+        if (!card) return;
+        const title = (card.dataset.bookmark || '').trim();
+        const btn = card.querySelector('.btn-bookmark');
+        const badge = card.querySelector('.bookmark-badge');
+        if (btn) {
+            if (title) {
+                btn.classList.add('has-bookmark');
+                btn.innerText = '🗑️ ลบ Bookmark';
+                btn.title = `Bookmark ปัจจุบัน: ${title}`;
+            } else {
+                btn.classList.remove('has-bookmark');
+                btn.innerText = '🔖 สร้าง Bookmark';
+                btn.title = 'เพิ่มสารบัญ (Bookmark) ที่หน้านี้';
+            }
+        }
+        if (badge) {
+            if (title) {
+                badge.innerText = `🔖 ${title}`;
+                badge.title = title;
+                badge.style.display = 'block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+    }
+
+    function onBookmarkBtnClick(card) {
+        if (!card) return;
+        const currentTitle = (card.dataset.bookmark || '').trim();
+        if (currentTitle) {
+            card.dataset.bookmark = '';
+            syncCardBookmarkUI(card);
+            saveHistory();
+            showToast(`🗑️ ลบ Bookmark "${currentTitle}" เรียบร้อยแล้ว`);
+        } else {
+            openBookmarkModal(card);
+        }
+    }
+
+    function openBookmarkModal(card) {
+        activeBookmarkCard = card;
+        const idx = Array.from(container.children).indexOf(card);
+        const lbl = document.getElementById('bookmark-modal-page-label');
+        if (lbl) lbl.innerText = `สำหรับหน้าที่ ${idx + 1}`;
+        const input = document.getElementById('bookmark-title-input');
+        if (input) {
+            input.value = card.dataset.bookmark || '';
+        }
+        document.getElementById('bookmark-modal').style.display = 'flex';
+        if (input) setTimeout(() => input.focus(), 50);
+    }
+
+    function closeBookmarkModal() {
+        document.getElementById('bookmark-modal').style.display = 'none';
+        activeBookmarkCard = null;
+    }
+
+    function confirmSaveBookmark() {
+        if (!activeBookmarkCard) return closeBookmarkModal();
+        const input = document.getElementById('bookmark-title-input');
+        const title = (input ? input.value : '').trim();
+        if (!title) {
+            showAlert('กรุณากรอกชื่อ Bookmark ก่อนบันทึกค่ะ');
+            if (input) input.focus();
+            return;
+        }
+        activeBookmarkCard.dataset.bookmark = title;
+        syncCardBookmarkUI(activeBookmarkCard);
+        saveHistory();
+        closeBookmarkModal();
+        showToast(`🔖 บันทึก Bookmark "${title}" เรียบร้อยแล้ว`);
     }
 
     function rotateCard(card) {
@@ -2453,7 +2553,8 @@
             pdfBytes: card._pdfBytes,
             originalIdx: card._originalIdx,
             rotation: parseInt(card.dataset.rotation || 0, 10),
-            shouldPrint: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked)
+            shouldPrint: !!(card.querySelector('.toggle-print') && card.querySelector('.toggle-print').checked),
+            bookmark: (card.dataset.bookmark || '').trim()
         }));
 
         return {
@@ -2763,6 +2864,10 @@
         if (e.key === 'Escape') {
             if (document.getElementById('alert-modal').style.display === 'flex') {
                 closeAlert(false);
+                return;
+            }
+            if (document.getElementById('bookmark-modal').style.display === 'flex') {
+                closeBookmarkModal();
                 return;
             }
             if (document.getElementById('settings-modal').style.display === 'flex') {
