@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    const VERSION = '1.8.2';
+    const VERSION = '1.8.3';
     const _scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
         ? document.currentScript.src
         : '';
@@ -449,6 +449,10 @@
         return await blankDoc.save();
     }
 
+    function yieldToUi() {
+        return new Promise(resolve => setTimeout(resolve, 0));
+    }
+
     async function extractPagesPdfBytes(options = {}) {
         const { PDFLib } = getDeps(options);
         const { PDFDocument, degrees } = PDFLib;
@@ -459,14 +463,19 @@
 
         const finalPdf = await PDFDocument.create();
         const docCache = new Map();
+        let lastYield = Date.now();
 
         for (let k = 0; k < selectedIndices.length; k++) {
             if (isCancelled()) return null;
             if (onProgress) {
                 onProgress(
-                    Math.round(((k + 1) / selectedIndices.length) * 100),
+                    Math.round(((k + 1) / selectedIndices.length) * 90),
                     `กำลังแยกหน้าที่ ${k + 1}/${selectedIndices.length}...`
                 );
+            }
+            if (Date.now() - lastYield >= 60) {
+                await yieldToUi();
+                lastYield = Date.now();
             }
             const idx = selectedIndices[k];
             const item = pages[idx];
@@ -490,6 +499,10 @@
             clearPdfMetadata(finalPdf);
         }
 
+        if (onProgress) {
+            onProgress(95, 'กำลังบีบอัดและสร้างไฟล์ PDF ขั้นสุดท้าย (ไฟล์ใหญ่อาจใช้เวลาสักครู่ กรุณาอย่าปิดหน้าต่าง)...');
+        }
+        await yieldToUi();
         return await finalPdf.save();
     }
 
@@ -511,6 +524,7 @@
         const padLen = Math.max(2, String(totalChunks).length);
         const docCache = new Map();
         const results = [];
+        let lastYield = Date.now();
 
         for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
             if (isCancelled()) return null;
@@ -518,9 +532,13 @@
             const end = Math.min(start + pagesPerFile, pages.length);
             if (onProgress) {
                 onProgress(
-                    Math.round(((chunkIdx + 1) / totalChunks) * 100),
+                    Math.round(((chunkIdx + 1) / totalChunks) * 95),
                     `กำลังแบ่งไฟล์ชุดที่ ${chunkIdx + 1}/${totalChunks} (หน้า ${start + 1}-${end})...`
                 );
+            }
+            if (Date.now() - lastYield >= 60) {
+                await yieldToUi();
+                lastYield = Date.now();
             }
 
             const outPdf = await PDFDocument.create();
@@ -640,12 +658,17 @@
         else if (wmColorType === 'blue') wmColorRgb = rgb(0.1, 0.3, 0.8);
 
         const docCache = new Map();
+        let lastYield = Date.now();
 
         for (let i = 0; i < pages.length; i++) {
             if (isCancelled()) return null;
             if (onProgress) {
                 const pct = 15 + Math.round(((i + 1) / pages.length) * 75);
                 onProgress(pct, `กำลังรวมหน้าที่ ${i + 1} จาก ${pages.length}...`);
+            }
+            if (Date.now() - lastYield >= 60) {
+                await yieldToUi();
+                lastYield = Date.now();
             }
 
             const item = pages[i];
@@ -764,7 +787,10 @@
             clearPdfMetadata(finalPdf);
         }
 
-        if (onProgress) onProgress(95, 'กำลังสร้างไฟล์ PDF สำเร็จรูป...');
+        if (onProgress) {
+            onProgress(95, 'กำลังบีบอัดและสร้างไฟล์ PDF ขั้นสุดท้าย (ไฟล์ใหญ่อาจใช้เวลาสักครู่ กรุณาอย่าปิดหน้าต่าง)...');
+        }
+        await yieldToUi();
         return await finalPdf.save();
     }
 

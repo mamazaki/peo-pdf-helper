@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.8.2"></script>
+    <script src="core/peo-pdf-core.js?v=1.8.3"></script>
 
     <style>
         :root { 
@@ -116,7 +116,15 @@
         .close-modal { position: absolute; top: -15px; right: -15px; background: #dc3545; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; font-weight: bold; cursor: pointer; font-size: 20px; display: flex; align-items: center; justify-content: center; z-index: 100; }
         #zoom-canvas { display: block; max-width: 100%; max-height: calc(95vh - 20px); width: auto; height: auto; }
         
-        #loading { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--loading-bg); backdrop-filter: blur(4px); align-items: center; justify-content: center; z-index: 2000; flex-direction: column; }
+        #loading { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--loading-bg); backdrop-filter: blur(4px); align-items: center; justify-content: center; z-index: 2000; flex-direction: column; padding: 20px; box-sizing: border-box; text-align: center; }
+        .loading-spinner { width: 42px; height: 42px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: peo-spin 0.85s linear infinite; margin-bottom: 12px; }
+        .loading-bar-track { width: 320px; max-width: 85vw; height: 14px; background: var(--border); border-radius: 999px; overflow: hidden; margin-bottom: 8px; }
+        .loading-bar-fill { width: 0%; height: 100%; background: linear-gradient(45deg, var(--primary) 25%, rgba(255,255,255,0.28) 25%, rgba(255,255,255,0.28) 50%, var(--primary) 50%, var(--primary) 75%, rgba(255,255,255,0.28) 75%, rgba(255,255,255,0.28)); background-size: 28px 28px; animation: peo-stripes 0.9s linear infinite; transition: width 0.2s ease; }
+        .loading-meta { font-size: 13px; color: #666; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+        [data-theme="dark"] .loading-meta { color: #ccc; }
+        .peo-toast { position: fixed; bottom: 20px; right: 20px; z-index: 12000; background: #198754; color: #ffffff; padding: 10px 16px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.22); font-size: 13px; font-weight: 600; display: none; max-width: 90vw; }
+        @keyframes peo-spin { to { transform: rotate(360deg); } }
+        @keyframes peo-stripes { from { background-position: 0 0; } to { background-position: 28px 0; } }
         .theme-switch { background: var(--card-bg); color: var(--text); border: 1px solid var(--border); padding: 5px 12px; border-radius: 50px; cursor: pointer; font-weight: 600; font-size: 12px; height: 30px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .theme-switch:hover { background: var(--border); }
         body.drag-over { outline: 5px dashed var(--primary); outline-offset: -10px; background: rgba(0, 86, 179, 0.1); }
@@ -152,13 +160,16 @@
 <body>
 
 <div id="loading">
-    <div style="font-size: 24px; margin-bottom: 10px; color: var(--primary); font-weight: bold;">⏳ น้องยูดีกำลังจัดการให้ค่ะ...</div>
-    <div id="loading-status" style="font-size: 15px; font-weight: 500; margin-bottom: 10px;">โปรดรอสักครู่</div>
-    <div style="width: 280px; max-width: 85vw; height: 10px; background: var(--border); border-radius: 999px; overflow: hidden; margin-bottom: 14px;">
-        <div id="loading-progress" style="width: 0%; height: 100%; background: var(--primary); transition: width 0.15s;"></div>
+    <div class="loading-spinner" aria-hidden="true"></div>
+    <div style="font-size: 22px; margin-bottom: 8px; color: var(--primary); font-weight: bold;">⏳ น้องยูดีกำลังจัดการให้ค่ะ...</div>
+    <div id="loading-status" style="font-size: 14.5px; font-weight: 500; margin-bottom: 12px; max-width: 480px; line-height: 1.5;">โปรดรอสักครู่</div>
+    <div class="loading-bar-track">
+        <div id="loading-progress" class="loading-bar-fill"></div>
     </div>
+    <div id="loading-meta" class="loading-meta">0% • ผ่านไป 00:00</div>
     <button type="button" id="btn-cancel-task" class="btn btn-danger" onclick="cancelCurrentTask()" style="display:none;">❌ ยกเลิกการทำงาน</button>
 </div>
+<div id="peo-toast" class="peo-toast" role="status" aria-live="polite"></div>
 
 <div id="alert-modal" class="modal-overlay">
     <div class="modal-box">
@@ -175,7 +186,7 @@
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.2 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.3 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -923,19 +934,63 @@
         badge.innerText = isCollapsed ? 'คลิกเพื่อเปิดเครื่องมือ' : 'คลิกเพื่อย่อ/ขยาย';
     }
 
+    let loadingStartTime = 0;
+    let loadingTimerId = null;
+    let lastLoadingPct = 0;
+    let toastTimerId = null;
+
+    function formatElapsed(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const ss = String(totalSec % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+    }
+
+    function formatFileSize(bytes) {
+        if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function updateLoadingMeta() {
+        const el = document.getElementById('loading-meta');
+        if (!el) return;
+        const elapsed = loadingStartTime ? Date.now() - loadingStartTime : 0;
+        el.innerText = `${lastLoadingPct}% • ผ่านไป ${formatElapsed(elapsed)}`;
+    }
+
+    function showToast(msg, durationMs = 4500) {
+        const el = document.getElementById('peo-toast');
+        if (!el) return;
+        el.innerText = msg;
+        el.style.display = 'block';
+        if (toastTimerId) clearTimeout(toastTimerId);
+        toastTimerId = setTimeout(() => { el.style.display = 'none'; }, durationMs);
+    }
+
     function showLoading(statusText, pct = 0, cancellable = false) {
         isTaskCancelled = false;
+        loadingStartTime = Date.now();
+        lastLoadingPct = Math.max(0, Math.min(100, Math.round(pct)));
         loading.style.display = 'flex';
         setLoadingProgress(pct, statusText, cancellable);
+        if (loadingTimerId) clearInterval(loadingTimerId);
+        loadingTimerId = setInterval(updateLoadingMeta, 1000);
     }
 
     function setLoadingProgress(pct, statusText, cancellable = true) {
         if (statusText !== undefined) document.getElementById('loading-status').innerText = statusText;
-        document.getElementById('loading-progress').style.width = Math.max(0, Math.min(100, pct)) + '%';
+        lastLoadingPct = Math.max(0, Math.min(100, Math.round(pct)));
+        document.getElementById('loading-progress').style.width = lastLoadingPct + '%';
         document.getElementById('btn-cancel-task').style.display = cancellable ? 'inline-flex' : 'none';
+        updateLoadingMeta();
     }
 
     function hideLoading() {
+        if (loadingTimerId) {
+            clearInterval(loadingTimerId);
+            loadingTimerId = null;
+        }
         loading.style.display = 'none';
         document.getElementById('loading-progress').style.width = '0%';
         document.getElementById('btn-cancel-task').style.display = 'none';
@@ -2050,6 +2105,7 @@
             a.download = `PEO_SPLIT_Pages_${rangeStr.replace(/[\s,]+/g, '_')}.pdf`;
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+            showToast(`✅ แยกไฟล์สำเร็จ (${formatFileSize(blob.size)}) ใช้เวลา ${formatElapsed(Date.now() - loadingStartTime)}`);
         } catch (e) {
             console.error(e);
             showAlert('ไม่สามารถแยกไฟล์ได้: ' + e.message);
@@ -2095,20 +2151,24 @@
                 return;
             }
 
+            let outSize = 0;
             const a = document.createElement('a');
             if (chunks.length === 1) {
                 const blob = new Blob([chunks[0].bytes], { type: 'application/pdf' });
+                outSize = blob.size;
                 a.href = URL.createObjectURL(blob);
                 a.download = chunks[0].name;
             } else {
                 setLoadingProgress(98, `กำลังรวมไฟล์ PDF ${chunks.length} ไฟล์เป็นไฟล์ ZIP...`, false);
                 const zipBytes = PeoPdfCore.createZipBytes(chunks.map(ch => ({ name: ch.name, data: ch.bytes })));
                 const blob = new Blob([zipBytes], { type: 'application/zip' });
+                outSize = blob.size;
                 a.href = URL.createObjectURL(blob);
                 a.download = `${baseFilename}_split_${pagesPerFile}pages.zip`;
             }
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+            showToast(`✅ แบ่งไฟล์สำเร็จ ${chunks.length} ไฟล์ (${formatFileSize(outSize)}) ใช้เวลา ${formatElapsed(Date.now() - loadingStartTime)}`);
         } catch (e) {
             console.error(e);
             showAlert('ไม่สามารถแบ่งไฟล์ได้: ' + e.message);
@@ -2541,20 +2601,24 @@
                 return;
             }
 
+            let outSize = 0;
             const a = document.createElement('a');
             if (images.length === 1) {
                 const blob = new Blob([images[0].bytes], { type: images[0].mimeType });
+                outSize = blob.size;
                 a.href = URL.createObjectURL(blob);
                 a.download = images[0].name;
             } else {
                 setLoadingProgress(98, `กำลังรวมไฟล์รูปภาพ ${images.length} หน้าเป็นไฟล์ ZIP...`, false);
                 const zipBytes = PeoPdfCore.createZipBytes(images.map(img => ({ name: img.name, data: img.bytes })));
                 const blob = new Blob([zipBytes], { type: 'application/zip' });
+                outSize = blob.size;
                 a.href = URL.createObjectURL(blob);
                 a.download = `${baseFilename}_images.zip`;
             }
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+            showToast(`✅ แปลงรูปภาพสำเร็จ ${images.length} หน้า (${formatFileSize(outSize)}) ใช้เวลา ${formatElapsed(Date.now() - loadingStartTime)}`);
         } catch (e) {
             console.error(e);
             showAlert('ไม่สามารถแปลง PDF เป็นรูปภาพได้: ' + e.message);
@@ -2583,6 +2647,7 @@
         a.download = buildOutputFilename();
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+        showToast(`✅ สร้างไฟล์ PDF สำเร็จ (${formatFileSize(blob.size)}) ใช้เวลา ${formatElapsed(Date.now() - loadingStartTime)}`);
     };
 
     function updateFormatOptions() {
