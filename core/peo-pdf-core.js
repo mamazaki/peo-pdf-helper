@@ -1,7 +1,7 @@
 (function (global) {
     'use strict';
 
-    const VERSION = '1.9.0';
+    const VERSION = '1.9.1';
     const _scriptSrc = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
         ? document.currentScript.src
         : '';

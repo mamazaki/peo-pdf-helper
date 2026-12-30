@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.9.0"></script>
+    <script src="core/peo-pdf-core.js?v=1.9.1"></script>
 
     <style>
         :root { 
@@ -204,7 +204,7 @@
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.9.0 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.9.1 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -1603,6 +1603,41 @@
         }
     }
 
+    async function extractExistingBookmarks(pdf) {
+        const bmMap = new Map();
+        if (!pdf || typeof pdf.getOutline !== 'function') return bmMap;
+        try {
+            const outline = await pdf.getOutline();
+            if (!Array.isArray(outline) || !outline.length) return bmMap;
+
+            async function walkOutline(items) {
+                for (const item of items) {
+                    if (!item) continue;
+                    const title = (item.title || '').trim();
+                    if (title && item.dest) {
+                        try {
+                            let dest = item.dest;
+                            if (typeof dest === 'string') {
+                                dest = await pdf.getDestination(dest);
+                            }
+                            if (Array.isArray(dest) && dest[0]) {
+                                const pageIdx = await pdf.getPageIndex(dest[0]);
+                                if (typeof pageIdx === 'number' && pageIdx >= 0 && !bmMap.has(pageIdx)) {
+                                    bmMap.set(pageIdx, title);
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                    if (Array.isArray(item.items) && item.items.length) {
+                        await walkOutline(item.items);
+                    }
+                }
+            }
+            await walkOutline(outline);
+        } catch (_) {}
+        return bmMap;
+    }
+
     async function handleFiles(files) {
         if (!files || !files.length) return;
         showLoading('กำลังประมวลผลไฟล์...', 5, true);
@@ -1713,11 +1748,26 @@
 
                 if (isTaskCancelled) break;
 
+                let importedBookmarkCount = 0;
                 if (newCards.length) {
+                    const existingBms = await extractExistingBookmarks(pdf);
+                    if (existingBms.size > 0) {
+                        existingBms.forEach((bmTitle, pageIdx) => {
+                            const targetCard = newCards[pageIdx];
+                            if (targetCard) {
+                                targetCard.dataset.bookmark = bmTitle;
+                                syncCardBookmarkUI(targetCard);
+                                importedBookmarkCount++;
+                            }
+                        });
+                    }
                     insertCardsAtTarget(newCards);
                     newCards.forEach(c => observeCardThumb(c));
                     suggestExportFilename(file.name);
                     addedAny = true;
+                    if (importedBookmarkCount > 0) {
+                        showToast(`🔖 พบและนำเข้า Bookmark เดิม ${importedBookmarkCount} รายการจาก "${file.name}"`, 5000);
+                    }
                 }
                 if (failedPages.length) {
                     failedFiles.push(`${file.name} (ข้าม ${failedPages.length} หน้าที่มีปัญหา)`);
