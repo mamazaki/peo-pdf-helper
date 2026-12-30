@@ -16,7 +16,7 @@
     <script src="lib/pdf-lib.min.js"></script>
     <script src="lib/fontkit.umd.js"></script>
     <script src="lib/Sortable.min.js"></script>
-    <script src="core/peo-pdf-core.js?v=1.8.1"></script>
+    <script src="core/peo-pdf-core.js?v=1.8.2"></script>
 
     <style>
         :root { 
@@ -74,7 +74,9 @@
         .page-card.blank-card { border-style: dashed; background: rgba(0, 86, 179, 0.03); }
         .canvas-wrapper { width: 100%; aspect-ratio: 1 / 1.4; background: #f8f9fa; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 4px; position: relative; }
         .page-box { position: relative; overflow: hidden; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
-        .page-box canvas { position: absolute; top: 50%; left: 50%; max-width: none; max-height: none; transition: transform 0.3s; display: block; }
+        .page-box .page-thumb, .page-box canvas { position: absolute; top: 50%; left: 50%; max-width: none; max-height: none; transition: transform 0.3s; display: block; }
+        .thumb-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #f8f9fa; color: #6c757d; font-size: 11px; text-align: center; padding: 6px; user-select: none; }
+        [data-theme="dark"] .thumb-placeholder { background: #262626; color: #bbb; }
         
         .number-preview { position: absolute; color: #000000 !important; background: rgba(255, 255, 255, 0.92) !important; border: 1px dashed #000000 !important; padding: 2px 4px; font-size: 11px; pointer-events: none; display: none; z-index: 20; white-space: nowrap; line-height: 1.1; }
         #zoom-number-preview { background: transparent !important; border: 1px dashed rgba(0, 0, 0, 0.5) !important; padding: 0; }
@@ -173,7 +175,7 @@
     <div class="header-brand">
         <img src="img/logo.png" alt="PEO Udon Logo" class="system-logo" onerror="this.style.display='none'">
         <h1 class="system-title">Udon Thani Provincial Education Office PDF Helper</h1>
-        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.1 Core SDK + สารบรรณ</span>
+        <span id="app-version-badge" style="font-size:11px; background:var(--success); color:white; padding:3px 10px; border-radius:12px; font-weight:bold;">v1.8.2 Core SDK + สารบรรณ</span>
     </div>
     <div class="header-actions">
         <button type="button" class="btn btn-secondary" style="font-size:12px; height:30px; padding:2px 10px;" onclick="openSettingsModal()">⚙️ ตั้งค่าระบบ</button>
@@ -1499,6 +1501,7 @@
                 }
             }
             container.appendChild(card);
+            observeCardThumb(card);
         });
         lastSelectedCard = null;
         updateAllBadges();
@@ -1584,21 +1587,65 @@
                 }
 
                 const newCards = [];
+                const failedPages = [];
+                let defaultBaseW = 595.28;
+                let defaultBaseH = 841.89;
+                try {
+                    const firstPage = await pdf.getPage(1);
+                    const firstVp = firstPage.getViewport({ scale: 1 });
+                    defaultBaseW = firstVp.width;
+                    defaultBaseH = firstVp.height;
+                } catch (_) {}
+
+                // Keep pdfDoc cached for lazy thumbnail rendering on scroll (fast for 600–2,000+ pages)
+                lazyPdfDocCache.set(bytes, Promise.resolve(pdf));
+                const fastMode = pdf.numPages > 60;
+                const frag = document.createDocumentFragment();
+
                 for (let i = 1; i <= pdf.numPages; i++) {
                     if (isTaskCancelled) break;
-                    const pct = Math.round((i / pdf.numPages) * 100);
-                    setLoadingProgress(pct, `กำลังอ่านหน้า ${i}/${pdf.numPages} (${file.name})...`, true);
-                    const page = await pdf.getPage(i);
-                    newCards.push(await createPageCard(page, i, bytes, { fileName: file.name, color: sourceColor }));
+                    if (!fastMode || i === 1 || i % 25 === 0 || i === pdf.numPages) {
+                        const pct = Math.round((i / pdf.numPages) * 100);
+                        setLoadingProgress(pct, `กำลังเตรียมหน้า ${i}/${pdf.numPages} (${file.name})...`, true);
+                    }
+                    try {
+                        let pageObj = null;
+                        let baseW = defaultBaseW;
+                        let baseH = defaultBaseH;
+                        if (!fastMode) {
+                            pageObj = await pdf.getPage(i);
+                            const vp = pageObj.getViewport({ scale: 1 });
+                            baseW = vp.width;
+                            baseH = vp.height;
+                        }
+                        const card = await createPageCard(pageObj, i, bytes, {
+                            fileName: file.name,
+                            color: sourceColor,
+                            baseW,
+                            baseH,
+                            lazy: true
+                        });
+                        newCards.push(card);
+                    } catch (pageErr) {
+                        failedPages.push(`หน้า ${i}: ${pageErr.message}`);
+                    }
+                    // Yield occasionally on huge files so UI stays responsive
+                    if (i % 100 === 0) {
+                        await new Promise(r => setTimeout(r, 0));
+                    }
                 }
-
-                if (typeof pdf.destroy === 'function') pdf.destroy().catch(() => {});
 
                 if (isTaskCancelled) break;
 
-                insertCardsAtTarget(newCards);
-                suggestExportFilename(file.name);
-                addedAny = true;
+                if (newCards.length) {
+                    insertCardsAtTarget(newCards);
+                    newCards.forEach(c => observeCardThumb(c));
+                    suggestExportFilename(file.name);
+                    addedAny = true;
+                }
+                if (failedPages.length) {
+                    failedFiles.push(`${file.name} (ข้าม ${failedPages.length} หน้าที่มีปัญหา)`);
+                }
             }
 
             if (addedAny) {
@@ -1638,10 +1685,125 @@
         return (rot === 90 || rot === 270) ? { vW: bh, vH: bw, rot } : { vW: bw, vH: bh, rot };
     }
 
+    const lazyPdfDocCache = new Map();
+    const thumbRenderQueue = [];
+    let activeThumbRenders = 0;
+    const MAX_CONCURRENT_THUMBS = 2;
+
+    const thumbObserver = ('IntersectionObserver' in window)
+        ? new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    const card = entry.target;
+                    thumbObserver.unobserve(card);
+                    enqueueCardThumbRender(card);
+                }
+            });
+        }, { rootMargin: '400px 0px' })
+        : null;
+
+    function getLazyPdfDoc(pdfBytes) {
+        if (!lazyPdfDocCache.has(pdfBytes)) {
+            const p = pdfjsLib.getDocument({ data: new Uint8Array(pdfBytes) }).promise;
+            lazyPdfDocCache.set(pdfBytes, p);
+        }
+        return lazyPdfDocCache.get(pdfBytes);
+    }
+
+    function observeCardThumb(card) {
+        if (!card || card._thumbState === 'done') return;
+        if (thumbObserver) {
+            thumbObserver.observe(card);
+        } else {
+            enqueueCardThumbRender(card);
+        }
+    }
+
+    function enqueueCardThumbRender(card) {
+        if (!card || card._thumbState !== 'pending') return;
+        card._thumbState = 'queued';
+        thumbRenderQueue.push(card);
+        pumpThumbQueue();
+    }
+
+    function pumpThumbQueue() {
+        while (activeThumbRenders < MAX_CONCURRENT_THUMBS && thumbRenderQueue.length > 0) {
+            const card = thumbRenderQueue.shift();
+            if (!card || !card.isConnected) {
+                if (card && card._thumbState === 'queued') card._thumbState = 'pending';
+                continue;
+            }
+            activeThumbRenders++;
+            renderCardThumbNow(card)
+                .catch(() => {})
+                .finally(() => {
+                    activeThumbRenders--;
+                    pumpThumbQueue();
+                });
+        }
+    }
+
+    async function renderCardThumbNow(card, existingPage = null) {
+        if (!card || card._thumbState === 'done') return;
+        card._thumbState = 'rendering';
+        const box = card.querySelector('.page-box');
+        const img = box ? box.querySelector('.page-thumb') : null;
+        const placeholder = box ? box.querySelector('.thumb-placeholder') : null;
+        const canvas = document.createElement('canvas');
+
+        try {
+            let page = existingPage;
+            if (!page) {
+                const pdfDoc = await getLazyPdfDoc(card._pdfBytes);
+                page = await pdfDoc.getPage(card._originalIdx + 1);
+            }
+            const baseVp = page.getViewport({ scale: 1 });
+            if (Math.abs((card._baseW || 0) - baseVp.width) > 0.5 || Math.abs((card._baseH || 0) - baseVp.height) > 0.5) {
+                card._baseW = baseVp.width;
+                card._baseH = baseVp.height;
+                syncCardStage(card);
+            }
+            const viewport = page.getViewport({ scale: 0.3 });
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvasContext: ctx, viewport }).promise;
+
+            let thumbUrl = '';
+            if (typeof canvas.toBlob === 'function') {
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+                if (blob) thumbUrl = URL.createObjectURL(blob);
+            }
+            if (!thumbUrl) {
+                thumbUrl = canvas.toDataURL('image/jpeg', 0.72);
+            }
+            card._thumbUrl = thumbUrl;
+            if (img) {
+                img.src = thumbUrl;
+                img.style.display = 'block';
+            }
+            if (placeholder) placeholder.style.display = 'none';
+            card._thumbState = 'done';
+            syncCardStage(card);
+        } catch (err) {
+            card._thumbState = 'error';
+            if (placeholder) {
+                placeholder.innerText = '⚠️ โหลดพรีวิวไม่ได้';
+                placeholder.style.color = '#dc3545';
+            }
+        } finally {
+            // Free GPU/RAM canvas buffer immediately
+            canvas.width = 0;
+            canvas.height = 0;
+        }
+    }
+
     function syncCardStage(card) {
         const box = card.querySelector('.page-box');
-        const canvas = box ? box.querySelector('canvas') : null;
-        if (!box || !canvas) return;
+        const media = box ? box.querySelector('.page-thumb, canvas') : null;
+        if (!box) return;
         const { vW, vH, rot } = getCardVisualSizePt(card);
         const rPage = vW / vH;
         const rWrap = 1 / 1.4;
@@ -1652,30 +1814,35 @@
             box.style.height = '100%';
             box.style.width = ((1.4 * rPage) * 100).toFixed(4) + '%';
         }
-        if (rot === 90 || rot === 270) {
-            canvas.style.width = (100 / rPage).toFixed(4) + '%';
-            canvas.style.height = (100 * rPage).toFixed(4) + '%';
-        } else {
-            canvas.style.width = '100%';
-            canvas.style.height = '100%';
+        if (media) {
+            if (rot === 90 || rot === 270) {
+                media.style.width = (100 / rPage).toFixed(4) + '%';
+                media.style.height = (100 * rPage).toFixed(4) + '%';
+            } else {
+                media.style.width = '100%';
+                media.style.height = '100%';
+            }
+            media.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
         }
-        canvas.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
     }
 
     async function createPageCard(page, pageNum, pdfBytes, sourceMeta = { fileName: 'เอกสาร', color: '#0056b3', customTag: '' }) {
-        const baseVp = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: 0.3 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width; canvas.height = viewport.height;
-        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        let baseW = sourceMeta.baseW || 595.28;
+        let baseH = sourceMeta.baseH || 841.89;
+        if (page) {
+            const baseVp = page.getViewport({ scale: 1 });
+            baseW = baseVp.width;
+            baseH = baseVp.height;
+        }
 
         const card = document.createElement('div');
         card.className = 'page-card';
         card.dataset.rotation = 0;
         card._pdfBytes = pdfBytes; 
         card._originalIdx = pageNum - 1;
-        card._baseW = baseVp.width;
-        card._baseH = baseVp.height;
+        card._baseW = baseW;
+        card._baseH = baseH;
+        card._thumbState = 'pending';
         card._sourceFile = sourceMeta.fileName || 'เอกสาร';
         card._sourceColor = sourceMeta.color || '#0056b3';
 
@@ -1693,6 +1860,8 @@
             </label>
             <div class="canvas-wrapper">
                 <div class="page-box">
+                    <div class="thumb-placeholder">หน้า ${pageNum}</div>
+                    <img class="page-thumb" alt="หน้า ${pageNum}" decoding="async" style="display:none;">
                     <div class="watermark-preview"></div>
                     <div class="stamp-preview"></div>
                     <div class="number-preview"></div>
@@ -1739,8 +1908,10 @@
             }
         });
 
-        card.querySelector('.page-box').prepend(canvas);
         syncCardStage(card);
+        if (!sourceMeta.lazy && page) {
+            await renderCardThumbNow(card, page);
+        }
         return card;
     }
 
